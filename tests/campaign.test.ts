@@ -11,7 +11,7 @@ import {
   stepSim,
 } from '../src/engine/sim';
 import { hasLineOfSight } from '../src/engine/math';
-import { DEFAULT_UPGRADE_STATS } from '../src/types';
+import { DEFAULT_UPGRADE_STATS, OPERATIVE_RADIUS } from '../src/types';
 import type { InputFrame, LevelDef, RecordedEcho } from '../src/types';
 
 function steerTo(
@@ -83,7 +83,7 @@ describe('All 8 Campaign Operations Solvability Verification', () => {
       [],
       (s) => {
         const p = getPlayerOperative(s);
-        const mv = steerTo(p.x, p.y, 390, 210);
+        const mv = steerTo(p.x, p.y, 360, 185);
         return { ...neutralInput(), mx: mv.mx, my: mv.my };
       },
       120,
@@ -96,18 +96,18 @@ describe('All 8 Campaign Operations Solvability Verification', () => {
       [loop1.echo],
       (s) => {
         const p = getPlayerOperative(s);
-        const mv = followWaypoints(p.x, p.y, [[540, 375], [760, 375]], wp);
+        const mv = followWaypoints(p.x, p.y, [[700, 375], [700, 220], [860, 220]], wp);
         return {
           mx: mv.mx,
           my: mv.my,
           aimX: 960,
           aimY: 375,
-          fire: p.x > 660,
+          fire: p.x > 820,
           dash: false,
           shield: false,
         };
       },
-      400,
+      460,
     );
     expect(loop2.state.status).toBe('victory');
     expect(computeCampaignRank(level, 1, loop2.state.totalElapsedTicks)).toBe('S');
@@ -142,19 +142,25 @@ describe('All 8 Campaign Operations Solvability Verification', () => {
       [loop1.echo, loop2.echo],
       (s) => {
         const p = getPlayerOperative(s);
-        const mv = followWaypoints(p.x, p.y, [[520, 375], [520, 480], [880, 375]], wp3, 14);
+        const mv = followWaypoints(
+          p.x,
+          p.y,
+          [[520, 375], [520, 480], [840, 375], [840, 220], [950, 220]],
+          wp3,
+          14,
+        );
         const nearLaser = p.x > 555 && p.x < 610 && p.y > 350;
         return {
           mx: mv.mx,
           my: mv.my,
-          aimX: 1010,
+          aimX: 1020,
           aimY: 375,
-          fire: p.x > 820,
+          fire: p.x > 910,
           dash: nearLaser,
           shield: false,
         };
       },
-      520,
+      580,
     );
     expect(loop3.state.status).toBe('victory');
   });
@@ -251,7 +257,7 @@ describe('All 8 Campaign Operations Solvability Verification', () => {
           return { mx: 0, my: 0, aimX: 985, aimY: 215, fire: false, dash: false, shield: true };
         }
         const p = getPlayerOperative(s);
-        const mv = followWaypoints(p.x, p.y, [[820, 215], [820, 375]], wp3, 12);
+        const mv = followWaypoints(p.x, p.y, [[830, 215], [985, 215], [985, 340]], wp3, 12);
         const turretAlive = s.turrets[0].alive;
         return {
           mx: mv.mx,
@@ -263,7 +269,7 @@ describe('All 8 Campaign Operations Solvability Verification', () => {
           shield: false,
         };
       },
-      520,
+      760,
     );
     expect(loop3.state.status).toBe('victory');
   });
@@ -305,6 +311,66 @@ describe('All 8 Campaign Operations Solvability Verification', () => {
     }
     expect(sf.turrets[0].alive).toBe(true);
     expect(sf.turrets[0].hp).toBe(2);
+
+    // 4. All 8 Campaign Operations: standing at plate center or 16 outer trigger-rim points deals 0 core damage in Loop 1
+    for (const lvl of CAMPAIGN_LEVELS) {
+      const testSpots: { x: number; y: number; label: string }[] = [];
+      for (const p of lvl.plates) {
+        const maxR = p.radius + OPERATIVE_RADIUS * 0.64;
+        testSpots.push({ x: p.x, y: p.y, label: `${p.id}-center` });
+        for (let a = 0; a < 16; a++) {
+          const ang = (a / 16) * Math.PI * 2;
+          testSpots.push({
+            x: p.x + Math.cos(ang) * maxR,
+            y: p.y + Math.sin(ang) * maxR,
+            label: `${p.id}-rim-${a}`,
+          });
+        }
+      }
+      for (const spot of testSpots) {
+        for (const c of lvl.cores) {
+          for (let offset = -30; offset <= 30; offset += 5) {
+            const s = createSimState({ ...lvl, spawn: { x: spot.x, y: spot.y } }, [], 'campaign');
+            const initHp = s.cores.find((x) => x.id === c.id)!.hp;
+            for (let t = 0; t < 110; t++) {
+              stepSim(s, {
+                mx: 0,
+                my: 0,
+                aimX: c.x,
+                aimY: c.y + offset,
+                fire: t === 1,
+                dash: false,
+                shield: false,
+              });
+            }
+            const after = s.cores.find((x) => x.id === c.id)!;
+            expect(
+              after.alive && after.hp === initHp,
+              `${lvl.id} core ${c.id} damaged from ${spot.label} aiming offset ${offset}`,
+            ).toBe(true);
+          }
+        }
+      }
+    }
+
+    // 5. Op 01: walking flush against closed Gate A (x=606, y=375) and firing east deals 0 core damage
+    const op1Gate = createSimState(CAMPAIGN_LEVELS[0], [], 'campaign');
+    for (let t = 0; t < 180; t++) {
+      const p = getPlayerOperative(op1Gate);
+      stepSim(op1Gate, {
+        mx: 1,
+        my: 0,
+        aimX: 960,
+        aimY: 375,
+        fire: p.x > 604,
+        dash: false,
+        shield: false,
+      });
+    }
+    expect(op1Gate.gatesOpen['g-a']).toBe(false);
+    expect(op1Gate.cores[0].alive).toBe(true);
+    expect(op1Gate.cores[0].hp).toBe(1);
+    expect(op1Gate.status).toBe('playing');
   });
 
   it('Op 05 — Cross-Flank distracts Armored Sentry north and flanks south to destroy Core', () => {

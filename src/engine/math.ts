@@ -259,7 +259,12 @@ export function rayAABBIntersect(
     if (tmin > tmax) return null;
   }
 
-  if (tmin < 0 || tmin > maxDist) return null;
+  if (tmax < 0 || tmin > maxDist) return null;
+  if (tmin < 0) {
+    // If tmax <= 1e-6, origin is on the boundary pointing outward; otherwise origin is inside rect!
+    if (tmax <= 1e-6) return null;
+    return { t: 0, nx: -dx, ny: -dy };
+  }
   return { t: tmin, nx: hitNx, ny: hitNy };
 }
 

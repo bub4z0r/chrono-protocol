@@ -563,8 +563,8 @@ export class NeonRenderer {
     const dx = Math.cos(p.aimAngle);
     const dy = Math.sin(p.aimAngle);
     const segs = traceAimPreview(
-      p.x + dx * 18,
-      p.y + dy * 18,
+      p.x,
+      p.y,
       dx,
       dy,
       900,
@@ -580,9 +580,21 @@ export class NeonRenderer {
     ctx.save();
     ctx.setLineDash([6, 8]);
     ctx.lineDashOffset = -(this.time * 40) % 14;
-    for (const seg of segs) {
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      let x1 = seg.x1;
+      let y1 = seg.y1;
+      if (i === 0) {
+        const sdx = seg.x2 - seg.x1;
+        const sdy = seg.y2 - seg.y1;
+        const segLen = Math.hypot(sdx, sdy);
+        if (segLen <= 16) continue;
+        const trim = Math.min(16, segLen);
+        x1 = seg.x1 + (sdx / segLen) * trim;
+        y1 = seg.y1 + (sdy / segLen) * trim;
+      }
       ctx.beginPath();
-      ctx.moveTo(seg.x1, seg.y1);
+      ctx.moveTo(x1, y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.strokeStyle = seg.bounced ? 'rgba(168, 85, 247, 0.72)' : 'rgba(0, 229, 255, 0.25)';
       ctx.lineWidth = seg.bounced ? 2 : 1.3;

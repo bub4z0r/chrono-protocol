@@ -306,8 +306,8 @@ function spawnFriendlyBolts(state: SimState, op: OperativeState): void {
     const a = op.aimAngle + offset;
     const cos = Math.cos(a);
     const sin = Math.sin(a);
-    const sx = op.x + cos * 18;
-    const sy = op.y + sin * 18;
+    const sx = op.x + cos * 6;
+    const sy = op.y + sin * 6;
     state.projectiles.push({
       id: state.nextProjectileId++,
       friendly: true,
@@ -728,10 +728,10 @@ function updateTurrets(state: SimState): void {
           id: state.nextProjectileId++,
           friendly: false,
           timelineId: -1,
-          x: turret.x + cos * 24,
-          y: turret.y + sin * 24,
-          prevX: turret.x + cos * 24,
-          prevY: turret.y + sin * 24,
+          x: turret.x + cos * 10,
+          y: turret.y + sin * 10,
+          prevX: turret.x + cos * 10,
+          prevY: turret.y + sin * 10,
           vx: cos * speed,
           vy: sin * speed,
           radius: turret.sniper ? 6 : 5.5,
@@ -825,8 +825,8 @@ function updateDrones(state: SimState): void {
           id: state.nextProjectileId++,
           friendly: false,
           timelineId: -1,
-          x: drone.x + toOp.x * 16,
-          y: drone.y + toOp.y * 16,
+          x: drone.x + toOp.x * 6,
+          y: drone.y + toOp.y * 6,
           prevX: drone.x,
           prevY: drone.y,
           vx: toOp.x * 360,
@@ -925,6 +925,27 @@ function updateProjectiles(state: SimState): void {
       } else {
         p.x += moveX;
         p.y += moveY;
+        let hitSolid = false;
+        for (const w of state.level.walls) {
+          if (resolveCircleAABB(p.x, p.y, 1.5, w).collided) {
+            hitSolid = true;
+            break;
+          }
+        }
+        if (!hitSolid) {
+          for (const g of state.level.gates) {
+            if (state.gatesOpen[g.id]) continue;
+            if (resolveCircleAABB(p.x, p.y, 1.5, g).collided) {
+              hitSolid = true;
+              break;
+            }
+          }
+        }
+        if (hitSolid) {
+          state.simEvents.push({ kind: 'bolt_wall', x: p.x, y: p.y, color: p.color });
+          alive = false;
+          break;
+        }
       }
 
       // Arena bounds safety

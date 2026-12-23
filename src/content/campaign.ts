@@ -17,9 +17,10 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     walls: [
       { x: 620, y: 0, w: 32, h: 300 },
       { x: 620, y: 450, w: 32, h: 300 },
+      { x: 765, y: 275, w: 30, h: 200 },
     ],
     mirrors: [],
-    plates: [{ id: 'p-a', x: 390, y: 210, radius: 30, channel: 'A' }],
+    plates: [{ id: 'p-a', x: 360, y: 185, radius: 30, channel: 'A' }],
     gates: [{ id: 'g-a', x: 620, y: 300, w: 32, h: 150, channel: 'A' }],
     lasers: [],
     turrets: [],
@@ -44,6 +45,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { x: 430, y: 450, w: 30, h: 300 },
       { x: 780, y: 0, w: 30, h: 300 },
       { x: 780, y: 450, w: 30, h: 300 },
+      { x: 885, y: 275, w: 28, h: 200 },
     ],
     mirrors: [],
     plates: [
@@ -56,7 +58,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     ],
     lasers: [{ id: 'l-1', x: 615, y: 360, dx: 0, dy: 1 }],
     turrets: [],
-    cores: [{ id: 'c-1', x: 1010, y: 375, kind: 'normal', hp: 1 }],
+    cores: [{ id: 'c-1', x: 1020, y: 375, kind: 'normal', hp: 1 }],
   },
 
   // OP 03: Prismatic Sync — twin mirror crossfire into a Sync Core
@@ -107,7 +109,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { x: 320, y: 345, w: 28, h: 60 },
       { x: 740, y: 0, w: 32, h: 140 },
       { x: 740, y: 290, w: 32, h: 460 },
-      { x: 910, y: 470, w: 30, h: 180 },
+      { x: 910, y: 250, w: 30, h: 180 },
     ],
     mirrors: [],
     plates: [{ id: 'p-a', x: 480, y: 375, radius: 28, channel: 'A' }],

@@ -292,4 +292,63 @@ describe('Deterministic 60Hz Simulation Engine', () => {
     expect(s2.plateActive['pa']).toBe(true);
     expect(s2.gatesOpen['ga']).toBe(true);
   });
+
+  it('blocks point-blank shots and aim preview when pressed flush against a closed gate or thin wall', () => {
+    const gateLevel: LevelDef = {
+      id: 'point-blank-gate',
+      title: { ru: '', en: '' },
+      subtitle: { ru: '', en: '' },
+      hint: { ru: '', en: '' },
+      maxSeconds: 10,
+      parEchoes: 1,
+      parTotalTicks: 600,
+      spawn: { x: 606, y: 375 },
+      walls: [],
+      mirrors: [],
+      plates: [],
+      gates: [{ id: 'ga', x: 620, y: 0, w: 32, h: 750, channel: 'A' }],
+      lasers: [],
+      turrets: [],
+      cores: [{ id: 'c1', x: 900, y: 375, kind: 'normal', hp: 1 }],
+    };
+
+    const sg = createSimState(gateLevel, [], 'campaign');
+    for (let i = 0; i < 40; i++) {
+      stepSim(sg, { mx: 1, my: 0, aimX: 900, aimY: 375, fire: true, dash: false, shield: false });
+      expect(sg.projectiles.every((p) => p.x < 620)).toBe(true);
+    }
+    expect(sg.cores[0].alive).toBe(true);
+    expect(sg.cores[0].hp).toBe(1);
+
+    const thinWallLevel: LevelDef = {
+      ...gateLevel,
+      id: 'point-blank-thin-wall',
+      walls: [{ x: 620, y: 0, w: 6, h: 750 }],
+      gates: [],
+    };
+    const sw = createSimState(thinWallLevel, [], 'campaign');
+    for (let i = 0; i < 40; i++) {
+      stepSim(sw, { mx: 1, my: 0, aimX: 900, aimY: 375, fire: true, dash: false, shield: false });
+      expect(sw.projectiles.every((p) => p.x < 620)).toBe(true);
+    }
+    expect(sw.cores[0].alive).toBe(true);
+    expect(sw.cores[0].hp).toBe(1);
+
+    const segs = traceAimPreview(
+      606,
+      375,
+      1,
+      0,
+      900,
+      1,
+      ARENA_W,
+      ARENA_H,
+      thinWallLevel.walls,
+      [],
+      {},
+      [],
+    );
+    expect(segs.length).toBe(1);
+    expect(segs[0].x2).toBeLessThanOrEqual(620);
+  });
 });
