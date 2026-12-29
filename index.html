@@ -198,10 +198,9 @@
         overflow-y: auto;
         padding: 26px;
         border-radius: 14px;
-        background: var(--panel);
+        background: rgba(8, 13, 28, 0.95);
         border: 1px solid var(--border);
         box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 40px rgba(0, 229, 255, 0.12);
-        backdrop-filter: blur(10px);
       }
 
       .panel-header {
@@ -312,9 +311,9 @@
         gap: 14px;
         padding: 8px 14px;
         border-radius: 10px;
-        background: rgba(7, 12, 26, 0.8);
+        background: rgba(7, 12, 26, 0.92);
         border: 1px solid rgba(0, 229, 255, 0.25);
-        backdrop-filter: blur(8px);
+        contain: layout style paint;
       }
 
       .hud-stat {
@@ -364,9 +363,11 @@
 
       .scrubber-fill {
         position: absolute;
-        inset: 0 auto 0 0;
+        inset: 0;
         background: linear-gradient(90deg, rgba(0, 229, 255, 0.65), rgba(255, 42, 133, 0.65));
-        width: 0%;
+        transform-origin: left center;
+        transform: scaleX(0);
+        will-change: transform;
       }
 
       .scrubber-marker {
@@ -378,10 +379,19 @@
         box-shadow: 0 0 6px currentColor;
       }
 
+      .scrubber-head-track {
+        position: absolute;
+        inset: -1px 0;
+        pointer-events: none;
+        transform: translateX(0%);
+        will-change: transform;
+      }
+
       .scrubber-head-dot {
         position: absolute;
-        top: -1px;
-        bottom: -1px;
+        top: 0;
+        bottom: 0;
+        left: 0;
         width: 3px;
         background: #ffffff;
         box-shadow: 0 0 8px #fff;
@@ -396,6 +406,7 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
+        contain: layout style;
       }
 
       .hud-hint {
@@ -435,8 +446,11 @@
       }
 
       .meter-fill {
+        width: 100%;
         height: 100%;
-        transition: width 0.05s linear;
+        transform-origin: left center;
+        transform: scaleX(1);
+        will-change: transform;
       }
 
       .hp-pips {
@@ -465,8 +479,7 @@
         align-items: center;
         justify-content: center;
         padding: 20px;
-        background: rgba(4, 6, 14, 0.68);
-        backdrop-filter: blur(5px);
+        background: rgba(4, 6, 14, 0.78);
         z-index: 25;
       }
 

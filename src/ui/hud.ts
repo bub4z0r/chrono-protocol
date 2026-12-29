@@ -157,7 +157,7 @@ export function renderGameplayShell(
         <div class="scrubber-bar" id="hud-scrubber">
           <div class="scrubber-fill" id="hud-scrubber-fill"></div>
           <div id="hud-scrubber-markers"></div>
-          <div class="scrubber-head-dot" id="hud-scrubber-head"></div>
+          <div class="scrubber-head-track" id="hud-scrubber-head"><div class="scrubber-head-dot"></div></div>
         </div>
       </div>
     </div>
@@ -174,11 +174,11 @@ export function renderGameplayShell(
         }
         <div class="meter-pill">
           <span>${dict.shieldLabel}</span>
-          <div class="meter-track"><div class="meter-fill" id="hud-shield-bar" style="background:var(--cyan);width:100%"></div></div>
+          <div class="meter-track"><div class="meter-fill" id="hud-shield-bar" style="background:var(--cyan)"></div></div>
         </div>
         <div class="meter-pill">
           <span>${dict.dashLabel}</span>
-          <div class="meter-track"><div class="meter-fill" id="hud-dash-bar" style="background:var(--emerald);width:100%"></div></div>
+          <div class="meter-track"><div class="meter-fill" id="hud-dash-bar" style="background:var(--emerald)"></div></div>
         </div>
         ${isEditorPlaytest ? `<button class="btn btn-sm btn-active" data-action="back-to-editor">${escHtml(dict.editorBackToEdit)}</button>` : ''}
         <button class="btn btn-sm btn-primary" data-action="rewind">↺ ${escHtml(dict.rewindLabel)} [Space]</button>
@@ -190,64 +190,158 @@ export function renderGameplayShell(
   `;
 }
 
+interface HudDynamicCache {
+  topEl: HTMLElement | null;
+  loopEl: HTMLElement | null;
+  echoesEl: HTMLElement | null;
+  objEl: HTMLElement | null;
+  timerEl: HTMLElement | null;
+  fillEl: HTMLElement | null;
+  headEl: HTMLElement | null;
+  markersEl: HTMLElement | null;
+  shieldEl: HTMLElement | null;
+  dashEl: HTMLElement | null;
+  hpEl: HTMLElement | null;
+  lastLoop: string;
+  lastEchoes: string;
+  lastObj: string;
+  lastTimer: string;
+  lastPctKey: number;
+  lastEventsRef: SimState['timelineEvents'] | null;
+  lastEventsLen: number;
+  lastShieldKey: number;
+  lastDashKey: number;
+  lastHp: number;
+  lastMaxHp: number;
+}
+
+let hudCache: HudDynamicCache | null = null;
+
+function getHudCache(): HudDynamicCache | null {
+  if (hudCache && hudCache.topEl?.isConnected) {
+    return hudCache;
+  }
+  const topEl = document.getElementById('hud-top');
+  if (!topEl) {
+    hudCache = null;
+    return null;
+  }
+  hudCache = {
+    topEl,
+    loopEl: document.getElementById('hud-loop'),
+    echoesEl: document.getElementById('hud-echoes'),
+    objEl: document.getElementById('hud-objective'),
+    timerEl: document.getElementById('hud-timer'),
+    fillEl: document.getElementById('hud-scrubber-fill'),
+    headEl: document.getElementById('hud-scrubber-head'),
+    markersEl: document.getElementById('hud-scrubber-markers'),
+    shieldEl: document.getElementById('hud-shield-bar'),
+    dashEl: document.getElementById('hud-dash-bar'),
+    hpEl: document.getElementById('hud-hp-pips'),
+    lastLoop: '',
+    lastEchoes: '',
+    lastObj: '',
+    lastTimer: '',
+    lastPctKey: -1,
+    lastEventsRef: null,
+    lastEventsLen: -1,
+    lastShieldKey: -1,
+    lastDashKey: -1,
+    lastHp: -1,
+    lastMaxHp: -1,
+  };
+  return hudCache;
+}
+
 export function updateGameplayHudDynamic(state: SimState, arcadeCycle: number): void {
+  const c = getHudCache();
+  if (!c) return;
   const player = getPlayerOperative(state);
-  const loopEl = document.getElementById('hud-loop');
-  const echoesEl = document.getElementById('hud-echoes');
-  const objEl = document.getElementById('hud-objective');
-  const timerEl = document.getElementById('hud-timer');
-  const fillEl = document.getElementById('hud-scrubber-fill');
-  const headEl = document.getElementById('hud-scrubber-head');
-  const markersEl = document.getElementById('hud-scrubber-markers');
-  const shieldEl = document.getElementById('hud-shield-bar');
-  const dashEl = document.getElementById('hud-dash-bar');
-  const hpEl = document.getElementById('hud-hp-pips');
 
-  if (loopEl) loopEl.textContent = String(state.mode === 'arcade' ? arcadeCycle : state.echoes.length + 1);
-  if (echoesEl) {
-    echoesEl.textContent =
-      state.mode === 'arcade'
-        ? String(state.echoes.length)
-        : `${state.echoes.length} / ${state.level.parEchoes}`;
+  const loopText = String(state.mode === 'arcade' ? arcadeCycle : state.echoes.length + 1);
+  if (c.loopEl && loopText !== c.lastLoop) {
+    c.loopEl.textContent = loopText;
+    c.lastLoop = loopText;
   }
-  if (objEl) {
-    if (state.mode === 'arcade') {
-      objEl.textContent = String(state.score);
-    } else {
-      const alive = state.cores.filter((c) => c.alive).length;
-      objEl.textContent = `${state.cores.length - alive}/${state.cores.length}`;
+
+  const echoesText =
+    state.mode === 'arcade'
+      ? String(state.echoes.length)
+      : `${state.echoes.length} / ${state.level.parEchoes}`;
+  if (c.echoesEl && echoesText !== c.lastEchoes) {
+    c.echoesEl.textContent = echoesText;
+    c.lastEchoes = echoesText;
+  }
+
+  let objText: string;
+  if (state.mode === 'arcade') {
+    objText = String(state.score);
+  } else {
+    let alive = 0;
+    for (let i = 0; i < state.cores.length; i++) {
+      if (state.cores[i].alive) alive++;
     }
+    objText = `${state.cores.length - alive}/${state.cores.length}`;
   }
+  if (c.objEl && objText !== c.lastObj) {
+    c.objEl.textContent = objText;
+    c.lastObj = objText;
+  }
+
   const remSec = Math.max(0, (state.maxTicks - state.tick) / 60);
-  if (timerEl) timerEl.textContent = `${remSec.toFixed(1)}s`;
+  const timerText = `${remSec.toFixed(1)}s`;
+  if (c.timerEl && timerText !== c.lastTimer) {
+    c.timerEl.textContent = timerText;
+    c.lastTimer = timerText;
+  }
 
-  const pct = Math.min(100, (state.tick / Math.max(1, state.maxTicks)) * 100);
-  if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
-  if (headEl) headEl.style.left = `${pct.toFixed(2)}%`;
+  const frac = Math.min(1, state.tick / Math.max(1, state.maxTicks));
+  const pctKey = Math.round(frac * 1000);
+  if (pctKey !== c.lastPctKey) {
+    c.lastPctKey = pctKey;
+    const scaleStr = (pctKey / 1000).toFixed(4);
+    const pctStr = (pctKey / 10).toFixed(2);
+    if (c.fillEl) c.fillEl.style.transform = `scaleX(${scaleStr})`;
+    if (c.headEl) c.headEl.style.transform = `translateX(${pctStr}%)`;
+  }
 
-  if (markersEl) {
+  if (
+    c.markersEl &&
+    (c.lastEventsRef !== state.timelineEvents || c.lastEventsLen !== state.timelineEvents.length)
+  ) {
+    c.lastEventsRef = state.timelineEvents;
+    c.lastEventsLen = state.timelineEvents.length;
     let html = '';
+    const maxTicks = Math.max(1, state.maxTicks);
     for (const ev of state.timelineEvents) {
-      const mpct = Math.min(99.5, (ev.tick / Math.max(1, state.maxTicks)) * 100);
+      const mpct = Math.min(99.5, (ev.tick / maxTicks) * 100);
       const col = TIMELINE_COLORS[(Math.max(1, ev.timelineId) - 1) % TIMELINE_COLORS.length];
       html += `<span class="scrubber-marker" style="left:${mpct.toFixed(2)}%;background:${col};color:${col}"></span>`;
     }
-    if (markersEl.innerHTML !== html) markersEl.innerHTML = html;
+    c.markersEl.innerHTML = html;
   }
 
-  if (shieldEl) {
-    shieldEl.style.width = `${Math.round((player.shieldEnergy / player.maxShieldEnergy) * 100)}%`;
+  const shieldKey = Math.round((player.shieldEnergy / Math.max(1, player.maxShieldEnergy)) * 200);
+  if (c.shieldEl && shieldKey !== c.lastShieldKey) {
+    c.lastShieldKey = shieldKey;
+    c.shieldEl.style.transform = `scaleX(${(shieldKey / 200).toFixed(3)})`;
   }
-  if (dashEl) {
-    const dashPct = player.dashCooldown <= 0 ? 100 : Math.round((1 - player.dashCooldown / 90) * 100);
-    dashEl.style.width = `${dashPct}%`;
+
+  const dashKey =
+    player.dashCooldown <= 0 ? 200 : Math.max(0, Math.round((1 - player.dashCooldown / 90) * 200));
+  if (c.dashEl && dashKey !== c.lastDashKey) {
+    c.lastDashKey = dashKey;
+    c.dashEl.style.transform = `scaleX(${(dashKey / 200).toFixed(3)})`;
   }
-  if (hpEl) {
+
+  if (c.hpEl && (player.hp !== c.lastHp || player.maxHp !== c.lastMaxHp)) {
+    c.lastHp = player.hp;
+    c.lastMaxHp = player.maxHp;
     let pips = '';
     for (let i = 0; i < player.maxHp; i++) {
       pips += `<span class="hp-pip ${i < player.hp ? '' : 'empty'}"></span>`;
     }
-    hpEl.innerHTML = pips;
+    c.hpEl.innerHTML = pips;
   }
 }
 

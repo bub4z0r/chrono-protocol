@@ -18,11 +18,32 @@ export interface RewindGhost {
   trail: { x: number; y: number }[];
 }
 
+// Cap backing-store pixel budget at 1440p (~3.69M px): keeps >2x supersampling
+// over the 1200x750 arena while preventing 4K/5K HiDPI fill-rate collapse.
+const MAX_RENDER_PIXELS = 2560 * 1440;
+const GLOW_W = 320;
+const GLOW_H = 200;
+
 export class NeonRenderer {
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
   private glowCanvas: HTMLCanvasElement;
   private glowCtx: CanvasRenderingContext2D;
+  private glowMidCanvas: HTMLCanvasElement;
+  private glowMidCtx: CanvasRenderingContext2D;
+  private glowSmallCanvas: HTMLCanvasElement;
+  private glowSmallCtx: CanvasRenderingContext2D;
+  private bgCanvas: HTMLCanvasElement;
+  private bgCtx: CanvasRenderingContext2D;
+  private vigCanvas: HTMLCanvasElement;
+  private vigCtx: CanvasRenderingContext2D;
+  private cssW = 1;
+  private cssH = 1;
+  private scaleX = 1;
+  private scaleY = 1;
+  private lastRawDpr = 1;
+  private canvasLeft = 0;
+  private canvasTop = 0;
   private viewScale = 1;
   private offsetX = 0;
   private offsetY = 0;
@@ -33,26 +54,72 @@ export class NeonRenderer {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('2D context unavailable');
     this.ctx = ctx;
 
     this.glowCanvas = document.createElement('canvas');
-    this.glowCanvas.width = 400;
-    this.glowCanvas.height = 250;
+    this.glowCanvas.width = GLOW_W;
+    this.glowCanvas.height = GLOW_H;
     const gctx = this.glowCanvas.getContext('2d');
     if (!gctx) throw new Error('Glow 2D context unavailable');
     this.glowCtx = gctx;
+
+    this.glowMidCanvas = document.createElement('canvas');
+    this.glowMidCanvas.width = GLOW_W >> 1;
+    this.glowMidCanvas.height = GLOW_H >> 1;
+    const mctx = this.glowMidCanvas.getContext('2d');
+    if (!mctx) throw new Error('Glow mid 2D context unavailable');
+    mctx.imageSmoothingEnabled = true;
+    this.glowMidCtx = mctx;
+
+    this.glowSmallCanvas = document.createElement('canvas');
+    this.glowSmallCanvas.width = GLOW_W >> 2;
+    this.glowSmallCanvas.height = GLOW_H >> 2;
+    const sctx = this.glowSmallCanvas.getContext('2d');
+    if (!sctx) throw new Error('Glow small 2D context unavailable');
+    sctx.imageSmoothingEnabled = true;
+    this.glowSmallCtx = sctx;
+
+    this.bgCanvas = document.createElement('canvas');
+    this.bgCanvas.width = 256;
+    this.bgCanvas.height = 144;
+    const bctx = this.bgCanvas.getContext('2d', { alpha: false });
+    if (!bctx) throw new Error('Background 2D context unavailable');
+    this.bgCtx = bctx;
+
+    this.vigCanvas = document.createElement('canvas');
+    this.vigCanvas.width = 256;
+    this.vigCanvas.height = 144;
+    const vctx = this.vigCanvas.getContext('2d');
+    if (!vctx) throw new Error('Vignette 2D context unavailable');
+    this.vigCtx = vctx;
   }
 
   resize(): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cw = window.innerWidth;
-    const ch = window.innerHeight;
-    this.canvas.width = Math.max(1, Math.floor(cw * dpr));
-    this.canvas.height = Math.max(1, Math.floor(ch * dpr));
+    const rawDpr = window.devicePixelRatio || 1;
+    this.lastRawDpr = rawDpr;
+    const dpr = Math.min(rawDpr, 2);
+    const cw = Math.max(1, window.innerWidth);
+    const ch = Math.max(1, window.innerHeight);
+    const desiredPixels = cw * dpr * ch * dpr;
+    const budgetScale =
+      desiredPixels > MAX_RENDER_PIXELS ? Math.sqrt(MAX_RENDER_PIXELS / desiredPixels) : 1;
+
+    this.cssW = cw;
+    this.cssH = ch;
+    const renderScale = dpr * budgetScale;
+
+    this.canvas.width = Math.max(1, Math.round(cw * renderScale));
+    this.canvas.height = Math.max(1, Math.round(ch * renderScale));
+    this.scaleX = this.canvas.width / cw;
+    this.scaleY = this.canvas.height / ch;
     this.canvas.style.width = `${cw}px`;
     this.canvas.style.height = `${ch}px`;
+
+    const rect = this.canvas.getBoundingClientRect();
+    this.canvasLeft = rect.left;
+    this.canvasTop = rect.top;
 
     const padX = 24;
     const padTop = 76;
@@ -62,12 +129,58 @@ export class NeonRenderer {
     this.viewScale = Math.min(availW / ARENA_W, availH / ARENA_H);
     this.offsetX = (cw - ARENA_W * this.viewScale) * 0.5;
     this.offsetY = padTop + (availH - ARENA_H * this.viewScale) * 0.5;
+
+    this.rebuildBackdropCaches();
+  }
+
+  private rebuildBackdropCaches(): void {
+    const aspect = Math.max(0.4, Math.min(4, this.cssW / Math.max(1, this.cssH)));
+    const bw = 256;
+    const bh = Math.max(64, Math.round(bw / aspect));
+    if (this.bgCanvas.width !== bw || this.bgCanvas.height !== bh) {
+      this.bgCanvas.width = bw;
+      this.bgCanvas.height = bh;
+      this.vigCanvas.width = bw;
+      this.vigCanvas.height = bh;
+    }
+
+    const scale = Math.min(bw / this.cssW, bh / this.cssH);
+
+    const bctx = this.bgCtx;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    const bgGrad = bctx.createRadialGradient(
+      bw * 0.5,
+      bh * 0.45,
+      80 * scale,
+      bw * 0.5,
+      bh * 0.5,
+      Math.max(bw, bh) * 0.72,
+    );
+    bgGrad.addColorStop(0, '#0c1328');
+    bgGrad.addColorStop(1, '#04060d');
+    bctx.fillStyle = bgGrad;
+    bctx.fillRect(0, 0, bw, bh);
+
+    const vctx = this.vigCtx;
+    vctx.setTransform(1, 0, 0, 1, 0, 0);
+    vctx.clearRect(0, 0, bw, bh);
+    const vig = vctx.createRadialGradient(
+      bw * 0.5,
+      bh * 0.5,
+      Math.min(bw, bh) * 0.35,
+      bw * 0.5,
+      bh * 0.5,
+      Math.max(bw, bh) * 0.75,
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(2,4,10,0.45)');
+    vctx.fillStyle = vig;
+    vctx.fillRect(0, 0, bw, bh);
   }
 
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
-    const rect = this.canvas.getBoundingClientRect();
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
+    const sx = clientX - this.canvasLeft;
+    const sy = clientY - this.canvasTop;
     return {
       x: (sx - this.offsetX) / this.viewScale,
       y: (sy - this.offsetY) / this.viewScale,
@@ -104,26 +217,19 @@ export class NeonRenderer {
       this.rewindAnim = Math.max(0, this.rewindAnim - dt / 0.45);
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cw = this.canvas.width / dpr;
-    const ch = this.canvas.height / dpr;
+    const rawDpr = window.devicePixelRatio || 1;
+    if (rawDpr !== this.lastRawDpr) {
+      this.resize();
+    }
+
+    const cw = this.cssW;
+    const ch = this.cssH;
     const ctx = this.ctx;
     const gctx = this.glowCtx;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Deep obsidian-navy background
-    const bgGrad = ctx.createRadialGradient(
-      cw * 0.5,
-      ch * 0.45,
-      80,
-      cw * 0.5,
-      ch * 0.5,
-      Math.max(cw, ch) * 0.72,
-    );
-    bgGrad.addColorStop(0, '#0c1328');
-    bgGrad.addColorStop(1, '#04060d');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, cw, ch);
+    ctx.setTransform(this.scaleX, 0, 0, this.scaleY, 0, 0);
+    // Blit pre-rendered deep obsidian-navy radial background
+    ctx.drawImage(this.bgCanvas, 0, 0, cw, ch);
 
     // Shake transform
     const shakeMag = this.shake * this.shake * 14;
@@ -134,14 +240,15 @@ export class NeonRenderer {
     ctx.translate(this.offsetX + sx, this.offsetY + sy);
     ctx.scale(this.viewScale, this.viewScale);
 
-    // Prepare glow canvas (1/3 scale)
+    // Prepare low-res glow canvas (320x200 exact 8:5 aspect)
     gctx.setTransform(1, 0, 0, 1, 0, 0);
-    gctx.clearRect(0, 0, this.glowCanvas.width, this.glowCanvas.height);
-    gctx.save();
-    gctx.scale(this.glowCanvas.width / ARENA_W, this.glowCanvas.height / ARENA_H);
+    gctx.globalAlpha = 1;
+    gctx.globalCompositeOperation = 'source-over';
+    gctx.clearRect(0, 0, GLOW_W, GLOW_H);
+    gctx.setTransform(GLOW_W / ARENA_W, 0, 0, GLOW_H / ARENA_H, 0, 0);
 
-    // Arena floor slab & neon frame
-    ctx.fillStyle = 'rgba(6, 10, 22, 0.92)';
+    // Opaque arena floor slab (avoids 6M+ pixel alpha blending over static background)
+    ctx.fillStyle = '#060a16';
     ctx.fillRect(0, 0, ARENA_W, ARENA_H);
 
     // Reactive Spring Grid
@@ -207,15 +314,9 @@ export class NeonRenderer {
     gctx.lineWidth = 6;
     gctx.strokeRect(0, 0, ARENA_W, ARENA_H);
 
-    // Composite additive bloom/glow layer
-    gctx.restore();
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.72;
-    ctx.filter = 'blur(5px)';
-    ctx.drawImage(this.glowCanvas, 0, 0, ARENA_W, ARENA_H);
-    ctx.filter = 'none';
-    ctx.restore();
+    // Multi-scale Kawase-style bilinear bloom entirely on tiny offscreen canvases
+    // (eliminates ctx.filter = 'blur(5px)' on the full-resolution 4K main canvas)
+    this.compositeBloom(ctx);
 
     // Floating combat callouts (crisp on top of glow)
     this.drawCallouts(ctx, particles);
@@ -227,19 +328,50 @@ export class NeonRenderer {
       this.drawRewindOverlay(ctx, cw, ch);
     }
 
-    // Subtle vignette
-    const vig = ctx.createRadialGradient(
-      cw * 0.5,
-      ch * 0.5,
-      Math.min(cw, ch) * 0.35,
-      cw * 0.5,
-      ch * 0.5,
-      Math.max(cw, ch) * 0.75,
-    );
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(2,4,10,0.45)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, cw, ch);
+    // Subtle cached vignette
+    ctx.drawImage(this.vigCanvas, 0, 0, cw, ch);
+  }
+
+  private compositeBloom(ctx: CanvasRenderingContext2D): void {
+    const mw = this.glowMidCanvas.width;
+    const mh = this.glowMidCanvas.height;
+    const sw = this.glowSmallCanvas.width;
+    const sh = this.glowSmallCanvas.height;
+
+    const mctx = this.glowMidCtx;
+    mctx.globalCompositeOperation = 'source-over';
+    mctx.globalAlpha = 1;
+    mctx.clearRect(0, 0, mw, mh);
+    mctx.globalCompositeOperation = 'lighter';
+    mctx.globalAlpha = 0.25;
+    const d1 = 0.75;
+    mctx.drawImage(this.glowCanvas, -d1, -d1, mw, mh);
+    mctx.drawImage(this.glowCanvas, d1, -d1, mw, mh);
+    mctx.drawImage(this.glowCanvas, -d1, d1, mw, mh);
+    mctx.drawImage(this.glowCanvas, d1, d1, mw, mh);
+
+    const sctx = this.glowSmallCtx;
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.globalAlpha = 1;
+    sctx.clearRect(0, 0, sw, sh);
+    sctx.globalCompositeOperation = 'lighter';
+    sctx.globalAlpha = 0.25;
+    const d2 = 0.75;
+    sctx.drawImage(this.glowMidCanvas, -d2, -d2, sw, sh);
+    sctx.drawImage(this.glowMidCanvas, d2, -d2, sw, sh);
+    sctx.drawImage(this.glowMidCanvas, -d2, d2, sw, sh);
+    sctx.drawImage(this.glowMidCanvas, d2, d2, sw, sh);
+
+    // Combine wide soft halo into mid buffer so the main canvas only composites once
+    mctx.globalCompositeOperation = 'lighter';
+    mctx.globalAlpha = 0.55;
+    mctx.drawImage(this.glowSmallCanvas, 0, 0, mw, mh);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.72;
+    ctx.drawImage(this.glowMidCanvas, 0, 0, ARENA_W, ARENA_H);
+    ctx.restore();
   }
 
   private drawGrid(ctx: CanvasRenderingContext2D, grid: SpringGrid): void {
